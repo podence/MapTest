@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HSSC Cotuit Historic Homes Map</title>
+    
+    <!-- Leaflet Map CSS and JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- PapaParse to read the Google Sheets CSV easily -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; width: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+        #map { width: 100%; height: 100vh; }
+
+        .leaflet-popup-content-wrapper { padding: 0; overflow: hidden; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); }
+        .leaflet-popup-content { margin: 0 !important; width: 580px !important; }
+        .popup-flex-container { display: flex; flex-direction: row; width: 100%; }
+        
+        .popup-media-panel { width: 45%; background: #fdfcfb; border-right: 1px solid #e6e1da; padding: 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+        .popup-image { width: 100%; height: 140px; object-fit: cover; border-radius: 4px; border: 1px solid #ddd; }
+
+        .popup-data-panel { width: 55%; padding: 14px; box-sizing: border-box; max-height: 420px; overflow-y: auto; }
+        .popup-title { font-size: 16px; margin: 0 0 2px 0; color: #722F37; font-weight: bold; line-height: 1.2; }
+        .popup-address { font-size: 12px; color: #555; margin: 0 0 2px 0; font-weight: 600; }
+        .popup-district { font-style: italic; color: #888; font-size: 11px; margin: 0 0 8px 0; }
+        
+        .popup-meta-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 11px; }
+        .popup-meta-table td { padding: 3px 0; border-bottom: 1px solid #f0f0f0; }
+        .popup-meta-label { font-weight: bold; color: #777; width: 35%; }
+        .popup-meta-value { color: #222; }
+        
+        .popup-section-title { font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; margin: 8px 0 3px 0; color: #6e6458; border-bottom: 1px solid #eae6e1; padding-bottom: 1px; }
+        .popup-text { font-size: 11.5px; color: #444; margin: 0 0 8px 0; line-height: 1.35; text-align: justify; }
+        .popup-ref-list { font-size: 10px; color: #888; padding-left: 12px; margin: 3px 0; line-height: 1.3; }
+        
+        .popup-actions { display: flex; gap: 6px; margin-top: 10px; }
+        .popup-btn { flex: 1; text-align: center; background: #722F37; color: white !important; text-decoration: none; padding: 5px; border-radius: 4px; font-size: 10.5px; font-weight: bold; }
+        .popup-btn:hover { background: #552228; }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <script>
+        const csvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vS1NjUnrFHVvFP5B2wUGMK9BTceVr9AvnQyMe_qIIXA20cnYHO4bbjb3evCyjCuSx0Gd2g36VJtU3m_/pub?gid=1922443035&single=true&output=csv';
+
+        const map = L.map('map').setView([41.6168, -70.4353], 15);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+
+        fetch(csvUrl)
+            .then(response => response.text())
+            .then(csvText => {
+                const lines = csvText.split('\n');
+                const cleanedCsvText = lines.slice(4).join('\n');
+
+                Papa.parse(cleanedCsvText, {
+                    header: false,
+                    skipEmptyLines: true,
+                    complete: function(results) {
+                        const rawRows = results.data;
+                        if (rawRows.length < 2) return;
+
+                        const headers = rawRows[0].map(h => h.trim());
+                        
+                        // Look up indices dynamically
+                        const idxInclude = headers.indexOf("Include?");
+                        const idxLat = headers.indexOf("Latitude");   // Now mapping dynamically by name!
+                        const idxLng = headers.indexOf("Longitude");  // Now mapping dynamically by name!
+                        const idxName = headers.indexOf("Historical Name");
+                        const idxYear = headers.indexOf("HSSC Yr Blt");
+                        const idxAddress = headers.indexOf("Address");
+                        const idxArea = headers.indexOf("Area");
+                        const idxStyle = headers.indexOf("HSSC Style");
+                        const idxCons = headers.indexOf("HSSC Cons");
+                        const idxClass = headers.indexOf("Classification");
+                        const idxParcel = headers.indexOf("HSSC Map/Parcel");
+                        const idxMapUrl = headers.indexOf("BP Map URL");
+                        const idxMacrisNum = headers.indexOf("Macris #");
+                        const idxMacrisLink = headers.indexOf("Mac Link");
+                        const idxHsscFile = headers.indexOf("HSSC F #");
+                        const idxHistSig = headers.indexOf("Hist Sig Condensed");
+                        const idxArchSig = headers.indexOf("Arch Sig Condensed");
+                        const idxTopPic = headers.indexOf("Curr Photo URL");
+                        const idxBottomPic = headers.indexOf("Old Photo URL");
+
+                        for (let i = 1; i < rawRows.length; i++) {
+                            const row = rawRows[i];
+                            if (!row || row[idxInclude] !== 'Y') continue;
+
+                            const lat = parseFloat(row[idxLat]);
+                            const lng = parseFloat(row[idxLng]);
+
+                            if (!isNaN(lat) && !isNaN(lng)) {
+                                const name = row[idxName] || 'Historic Home';
+                                const yearBuilt = row[idxYear] || 'N/A';
+                                const address = row[idxAddress] || '';
+                                const area = row[idxArea] || '';
+                                const style = row[idxStyle] || 'N/A';
+                                const construction = row[idxCons] || 'N/A';
+                                const classification = row[idxClass] || 'N/A';
+                                const parcel = row[idxParcel] || 'N/A';
+                                const propMapLink = row[idxMapUrl] || '';
+                                const macrisNum = row[idxMacrisNum] || 'N/A';
+                                const macrisLink = row[idxMacrisLink] || '';
+                                const hsscFile = row[idxHsscFile] || 'N/A';
+                                const historySig = row[idxHistSig] || '';
+                                const archSig = row[idxArchSig] || '';
+                                const topPic = row[idxTopPic] || '';
+                                const bottomPic = row[idxBottomPic] || '';
+
+                                const hasImages = (topPic || bottomPic);
+
+                                let popupHTML = `<div class="popup-flex-container">`;
+                                
+                                if (hasImages) {
+                                    popupHTML += `<div class="popup-media-panel">`;
+                                    if (topPic) popupHTML += `<img src="${topPic}" class="popup-image" />`;
+                                    if (bottomPic) popupHTML += `<img src="${bottomPic}" class="popup-image" />`;
+                                    popupHTML += `</div>`;
+                                }
+                                
+                                popupHTML += `<div class="popup-data-panel" style="${!hasImages ? 'width:100%;' : ''}">`;
+                                popupHTML += `<div class="popup-title">${name}</div>`;
+                                if (address) popupHTML += `<div class="popup-address">${address}</div>`;
+                                if (area) popupHTML += `<div class="popup-district">Area: ${area}</div>`;
+                                
+                                popupHTML += `
+                                    <table class="popup-meta-table">
+                                        <tr><td class="popup-meta-label">Built:</td><td class="popup-meta-value">${yearBuilt}</td></tr>
+                                        <tr><td class="popup-meta-label">Style:</td><td class="popup-meta-value">${style}</td></tr>
+                                        <tr><td class="popup-meta-label">Structure:</td><td class="popup-meta-value">${construction}</td></tr>
+                                        <tr><td class="popup-meta-label">Class:</td><td class="popup-meta-value">${classification}</td></tr>
+                                    </table>
+                                `;
+
+                                if (historySig) {
+                                    popupHTML += `<div class="popup-section-title">Historical Significance</div>`;
+                                    popupHTML += `<div class="popup-text">${historySig}</div>`;
+                                }
+                                if (archSig) {
+                                    popupHTML += `<div class="popup-section-title">Architectural Detail</div>`;
+                                    popupHTML += `<div class="popup-text">${archSig}</div>`;
+                                }
+
+                                popupHTML += `
+                                    <div class="popup-section-title">Archival Catalog Reference</div>
+                                    <ul class="popup-ref-list">
+                                        <li><strong>HSSC Inventory:</strong> ${hsscFile}</li>
+                                        <li><strong>MACRIS ID:</strong> ${macrisNum}</li>
+                                        <li><strong>Village Parcel:</strong> ${parcel}</li>
+                                    </ul>
+                                `;
+
+                                if (propMapLink || macrisLink) {
+                                    popupHTML += `<div class="popup-actions">`;
+                                    if (propMapLink) popupHTML += `<a href="${propMapLink}" target="_blank" class="popup-btn">🗺️ Property Map</a>`;
+                                    if (macrisLink) popupHTML += `<a href="${macrisLink}" target="_blank" class="popup-btn">📋 MACRIS Record</a>`;
+                                    popupHTML += `</div>`;
+                                }
+                                
+                                popupHTML += `</div></div>`;
+
+                                const customMarker = L.circleMarker([lat, lng], {
+                                    radius: 6,
+                                    fillColor: '#722F37',
+                                    color: '#ffffff',
+                                    weight: 1.5,
+                                    opacity: 1,
+                                    fillOpacity: 0.9
+                                });
+
+                                customMarker.addTo(map).bindPopup(popupHTML);
+                            }
+                        }
+                    }
+                });
+            });
+    </script>
+</body>
+</html>
