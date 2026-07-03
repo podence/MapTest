@@ -47,7 +47,9 @@
     <div id="map"></div>
 
     <script>
-        const csvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vS1NjUnrFHVvFP5B2wUGMK9BTceVr9AvnQyMe_qIIXA20cnYHO4bbjb3evCyjCuSx0Gd2g36VJtU3m_/pub?gid=1922443035&single=true&output=csv';
+        // Optimization: Added an hourly cache buster tag so browsers don't pull a heavy raw sheet on every single click
+        const cacheBuster = Math.floor(Date.now() / 3600000);
+        const csvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vS1NjUnrFHVvFP5B2wUGMK9BTceVr9AvnQyMe_qIIXA20cnYHO4bbjb3evCyjCuSx0Gd2g36VJtU3m_/pub?gid=1922443035&single=true&output=csv&_cb=' + cacheBuster;
 
         const map = L.map('map').setView([41.6168, -70.4353], 15);
 
@@ -55,134 +57,129 @@
             attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
 
-        fetch(csvUrl)
-            .then(response => response.text())
-            .then(csvText => {
-                const lines = csvText.split('\n');
-                const cleanedCsvText = lines.slice(4).join('\n');
+        // Optimization: Streaming the URL directly through PapaParse instead of chaining multiple fetch promises
+        Papa.parse(csvUrl, {
+            download: true,
+            skipEmptyLines: true,
+            complete: function(results) {
+                const allRows = results.data;
+                // Slice away the 4 administrative text rows
+                const rawRows = allRows.slice(4);
+                if (rawRows.length < 2) return;
 
-                Papa.parse(cleanedCsvText, {
-                    header: false,
-                    skipEmptyLines: true,
-                    complete: function(results) {
-                        const rawRows = results.data;
-                        if (rawRows.length < 2) return;
+                const headers = rawRows[0].map(h => h.trim());
+                
+                const idxInclude = headers.indexOf("Include?");
+                const idxLat = headers.indexOf("Latitude");
+                const idxLng = headers.indexOf("Longitude");
+                const idxName = headers.indexOf("Historical Name");
+                const idxYear = headers.indexOf("HSSC Yr Blt");
+                const idxAddress = headers.indexOf("Address");
+                const idxArea = headers.indexOf("Area");
+                const idxStyle = headers.indexOf("HSSC Style");
+                const idxCons = headers.indexOf("HSSC Cons");
+                const idxClass = headers.indexOf("Classification");
+                const idxParcel = headers.indexOf("HSSC Map/Parcel");
+                const idxMapUrl = headers.indexOf("BP Map URL");
+                const idxMacrisNum = headers.indexOf("Macris #");
+                const idxMacrisLink = headers.indexOf("Mac Link");
+                const idxHsscFile = headers.indexOf("HSSC F #");
+                const idxHistSig = headers.indexOf("Hist Sig Condensed");
+                const idxArchSig = headers.indexOf("Arch Sig Condensed");
+                const idxTopPic = headers.indexOf("Curr Photo URL");
+                const idxBottomPic = headers.indexOf("Old Photo URL");
 
-                        const headers = rawRows[0].map(h => h.trim());
+                for (let i = 1; i < rawRows.length; i++) {
+                    const row = rawRows[i];
+                    if (!row || row[idxInclude] !== 'Y') continue;
+
+                    const lat = parseFloat(row[idxLat]);
+                    const lng = parseFloat(row[idxLng]);
+
+                    if (!isNaN(lat) && !isNaN(lng)) {
+                        const name = row[idxName] || 'Historic Home';
+                        const yearBuilt = row[idxYear] || 'N/A';
+                        const address = row[idxAddress] || '';
+                        const area = row[idxArea] || '';
+                        const style = row[idxStyle] || 'N/A';
+                        const construction = row[idxCons] || 'N/A';
+                        const classification = row[idxClass] || 'N/A';
+                        const parcel = row[idxParcel] || 'N/A';
+                        const propMapLink = row[idxMapUrl] || '';
+                        const macrisNum = row[idxMacrisNum] || 'N/A';
+                        const macrisLink = row[idxMacrisLink] || '';
+                        const hsscFile = row[idxHsscFile] || 'N/A';
+                        const historySig = row[idxHistSig] || '';
+                        const archSig = row[idxArchSig] || '';
+                        const topPic = row[idxTopPic] || '';
+                        const bottomPic = row[idxBottomPic] || '';
+
+                        const hasImages = (topPic || bottomPic);
+
+                        let popupHTML = `<div class="popup-flex-container">`;
                         
-                        // Look up indices dynamically
-                        const idxInclude = headers.indexOf("Include?");
-                        const idxLat = headers.indexOf("Latitude");   // Now mapping dynamically by name!
-                        const idxLng = headers.indexOf("Longitude");  // Now mapping dynamically by name!
-                        const idxName = headers.indexOf("Historical Name");
-                        const idxYear = headers.indexOf("HSSC Yr Blt");
-                        const idxAddress = headers.indexOf("Address");
-                        const idxArea = headers.indexOf("Area");
-                        const idxStyle = headers.indexOf("HSSC Style");
-                        const idxCons = headers.indexOf("HSSC Cons");
-                        const idxClass = headers.indexOf("Classification");
-                        const idxParcel = headers.indexOf("HSSC Map/Parcel");
-                        const idxMapUrl = headers.indexOf("BP Map URL");
-                        const idxMacrisNum = headers.indexOf("Macris #");
-                        const idxMacrisLink = headers.indexOf("Mac Link");
-                        const idxHsscFile = headers.indexOf("HSSC F #");
-                        const idxHistSig = headers.indexOf("Hist Sig Condensed");
-                        const idxArchSig = headers.indexOf("Arch Sig Condensed");
-                        const idxTopPic = headers.indexOf("Curr Photo URL");
-                        const idxBottomPic = headers.indexOf("Old Photo URL");
-
-                        for (let i = 1; i < rawRows.length; i++) {
-                            const row = rawRows[i];
-                            if (!row || row[idxInclude] !== 'Y') continue;
-
-                            const lat = parseFloat(row[idxLat]);
-                            const lng = parseFloat(row[idxLng]);
-
-                            if (!isNaN(lat) && !isNaN(lng)) {
-                                const name = row[idxName] || 'Historic Home';
-                                const yearBuilt = row[idxYear] || 'N/A';
-                                const address = row[idxAddress] || '';
-                                const area = row[idxArea] || '';
-                                const style = row[idxStyle] || 'N/A';
-                                const construction = row[idxCons] || 'N/A';
-                                const classification = row[idxClass] || 'N/A';
-                                const parcel = row[idxParcel] || 'N/A';
-                                const propMapLink = row[idxMapUrl] || '';
-                                const macrisNum = row[idxMacrisNum] || 'N/A';
-                                const macrisLink = row[idxMacrisLink] || '';
-                                const hsscFile = row[idxHsscFile] || 'N/A';
-                                const historySig = row[idxHistSig] || '';
-                                const archSig = row[idxArchSig] || '';
-                                const topPic = row[idxTopPic] || '';
-                                const bottomPic = row[idxBottomPic] || '';
-
-                                const hasImages = (topPic || bottomPic);
-
-                                let popupHTML = `<div class="popup-flex-container">`;
-                                
-                                if (hasImages) {
-                                    popupHTML += `<div class="popup-media-panel">`;
-                                    if (topPic) popupHTML += `<img src="${topPic}" class="popup-image" />`;
-                                    if (bottomPic) popupHTML += `<img src="${bottomPic}" class="popup-image" />`;
-                                    popupHTML += `</div>`;
-                                }
-                                
-                                popupHTML += `<div class="popup-data-panel" style="${!hasImages ? 'width:100%;' : ''}">`;
-                                popupHTML += `<div class="popup-title">${name}</div>`;
-                                if (address) popupHTML += `<div class="popup-address">${address}</div>`;
-                                if (area) popupHTML += `<div class="popup-district">Area: ${area}</div>`;
-                                
-                                popupHTML += `
-                                    <table class="popup-meta-table">
-                                        <tr><td class="popup-meta-label">Built:</td><td class="popup-meta-value">${yearBuilt}</td></tr>
-                                        <tr><td class="popup-meta-label">Style:</td><td class="popup-meta-value">${style}</td></tr>
-                                        <tr><td class="popup-meta-label">Structure:</td><td class="popup-meta-value">${construction}</td></tr>
-                                        <tr><td class="popup-meta-label">Class:</td><td class="popup-meta-value">${classification}</td></tr>
-                                    </table>
-                                `;
-
-                                if (historySig) {
-                                    popupHTML += `<div class="popup-section-title">Historical Significance</div>`;
-                                    popupHTML += `<div class="popup-text">${historySig}</div>`;
-                                }
-                                if (archSig) {
-                                    popupHTML += `<div class="popup-section-title">Architectural Detail</div>`;
-                                    popupHTML += `<div class="popup-text">${archSig}</div>`;
-                                }
-
-                                popupHTML += `
-                                    <div class="popup-section-title">Archival Catalog Reference</div>
-                                    <ul class="popup-ref-list">
-                                        <li><strong>HSSC Inventory:</strong> ${hsscFile}</li>
-                                        <li><strong>MACRIS ID:</strong> ${macrisNum}</li>
-                                        <li><strong>Village Parcel:</strong> ${parcel}</li>
-                                    </ul>
-                                `;
-
-                                if (propMapLink || macrisLink) {
-                                    popupHTML += `<div class="popup-actions">`;
-                                    if (propMapLink) popupHTML += `<a href="${propMapLink}" target="_blank" class="popup-btn">🗺️ Property Map</a>`;
-                                    if (macrisLink) popupHTML += `<a href="${macrisLink}" target="_blank" class="popup-btn">📋 MACRIS Record</a>`;
-                                    popupHTML += `</div>`;
-                                }
-                                
-                                popupHTML += `</div></div>`;
-
-                                const customMarker = L.circleMarker([lat, lng], {
-                                    radius: 6,
-                                    fillColor: '#722F37',
-                                    color: '#ffffff',
-                                    weight: 1.5,
-                                    opacity: 1,
-                                    fillOpacity: 0.9
-                                });
-
-                                customMarker.addTo(map).bindPopup(popupHTML);
-                            }
+                        if (hasImages) {
+                            popupHTML += `<div class="popup-media-panel">`;
+                            if (topPic) popupHTML += `<img src="${topPic}" class="popup-image" />`;
+                            if (bottomPic) popupHTML += `<img src="${bottomPic}" class="popup-image" />`;
+                            popupHTML += `</div>`;
                         }
+                        
+                        popupHTML += `<div class="popup-data-panel" style="${!hasImages ? 'width:100%;' : ''}">`;
+                        popupHTML += `<div class="popup-title">${name}</div>`;
+                        if (address) popupHTML += `<div class="popup-address">${address}</div>`;
+                        if (area) popupHTML += `<div class="popup-district">Area: ${area}</div>`;
+                        
+                        popupHTML += `
+                            <table class="popup-meta-table">
+                                <tr><td class="popup-meta-label">Built:</td><td class="popup-meta-value">${yearBuilt}</td></tr>
+                                <tr><td class="popup-meta-label">Style:</td><td class="popup-meta-value">${style}</td></tr>
+                                <tr><td class="popup-meta-label">Structure:</td><td class="popup-meta-value">${construction}</td></tr>
+                                <tr><td class="popup-meta-label">Class:</td><td class="popup-meta-value">${classification}</td></tr>
+                            </table>
+                        `;
+
+                        if (historySig) {
+                            popupHTML += `<div class="popup-section-title">Historical Significance</div>`;
+                            popupHTML += `<div class="popup-text">${historySig}</div>`;
+                        }
+                        if (archSig) {
+                            popupHTML += `<div class="popup-section-title">Architectural Detail</div>`;
+                            popupHTML += `<div class="popup-text">${archSig}</div>`;
+                        }
+
+                        popupHTML += `
+                            <div class="popup-section-title">Archival Catalog Reference</div>
+                            <ul class="popup-ref-list">
+                                <li><strong>HSSC Inventory:</strong> ${hsscFile}</li>
+                                <li><strong>MACRIS ID:</strong> ${macrisNum}</li>
+                                <li><strong>Village Parcel:</strong> ${parcel}</li>
+                            </ul>
+                        `;
+
+                        if (propMapLink || macrisLink) {
+                            popupHTML += `<div class="popup-actions">`;
+                            if (propMapLink) popupHTML += `<a href="${propMapLink}" target="_blank" class="popup-btn">🗺️ Property Map</a>`;
+                            if (macrisLink) popupHTML += `<a href="${macrisLink}" target="_blank" class="popup-btn">📋 MACRIS Record</a>`;
+                            popupHTML += `</div>`;
+                        }
+                        
+                        popupHTML += `</div></div>`;
+
+                        const customMarker = L.circleMarker([lat, lng], {
+                            radius: 6,
+                            fillColor: '#722F37',
+                            color: '#ffffff',
+                            weight: 1.5,
+                            opacity: 1,
+                            fillOpacity: 0.9
+                        });
+
+                        customMarker.addTo(map).bindPopup(popupHTML);
                     }
-                });
-            });
+                }
+            }
+        });
     </script>
 </body>
 </html>
